@@ -8,11 +8,11 @@
  * @package wordpress-settings-framework
  */
 
-if ( ! class_exists( 'WordPressSettingsFramework' ) ) {
+if ( ! class_exists( 'WPChat_WordPressSettingsFramework' ) ) {
 	/**
-	 * WordPressSettingsFramework class
+	 * WPChat_WordPressSettingsFramework class
 	 */
-	class WordPressSettingsFramework {
+	class WPChat_WordPressSettingsFramework {
 		/**
 		 * Settings wrapper.
 		 *
@@ -83,7 +83,7 @@ if ( ! class_exists( 'WordPressSettingsFramework' ) ) {
 		);
 
 		/**
-		 * WordPressSettingsFramework constructor.
+		 * WPChat_WordPressSettingsFramework constructor.
 		 *
 		 * @param null|string $settings_file Path to a settings file, or null if you pass the option_group manually and construct your settings with a filter.
 		 * @param bool|string $option_group  Option group name, usually a short slug.
@@ -917,6 +917,159 @@ if ( ! class_exists( 'WordPressSettingsFramework' ) ) {
 		}
 
 		/**
+		 * Generate: Select Search field
+		 *
+		 * Renders a searchable select with autocomplete.
+		 *
+		 * @param array $args Field arguments.
+		 */
+		public function generate_select_search_field( $args ) {
+			$is_multiple = isset( $args['multiple'] ) && filter_var( $args['multiple'], FILTER_VALIDATE_BOOLEAN );
+			$values      = (array) $args['value'];
+			$values      = array_filter( array_map( 'strval', $values ) );
+			$placeholder = ! empty( $args['placeholder'] ) ? $args['placeholder'] : esc_html__( 'Type to search...', 'wpsf' );
+			$wrapper_id  = $args['id'] . '_search_wrap';
+			$search_id   = $args['id'] . '_search_input';
+
+			echo '<div class="wpsf-select-search" id="' . esc_attr( $wrapper_id ) . '">';
+
+			// Hidden select for form submission.
+			$name = $args['name'] . ( $is_multiple ? '[]' : '' );
+			echo '<select ' . ( $is_multiple ? 'multiple="multiple"' : '' ) . ' name="' . esc_attr( $name ) . '" id="' . esc_attr( $args['id'] ) . '" class="' . esc_attr( $args['class'] ) . '" style="display:none;" ' . $this->array_to_html_atts( $args['attributes'] ) . '>';
+
+			foreach ( $args['choices'] as $value => $text ) {
+				$selected = in_array( (string) $value, $values, true ) ? ' selected="selected"' : '';
+				echo sprintf( '<option value="%s"%s>%s</option>', esc_attr( $value ), $selected, esc_html( $text ) );
+			}
+
+			echo '</select>';
+
+			// Selected tags container.
+			echo '<div class="wpsf-select-search__tags" id="' . esc_attr( $args['id'] ) . '_tags">';
+			foreach ( $values as $val ) {
+				if ( isset( $args['choices'][ $val ] ) ) {
+					echo '<span class="wpsf-select-search__tag" data-value="' . esc_attr( $val ) . '">'
+						. esc_html( $args['choices'][ $val ] )
+						. '<button type="button" class="wpsf-select-search__tag-remove" aria-label="' . esc_attr__( 'Remove', 'wpsf' ) . '">&times;</button>'
+						. '</span>';
+				}
+			}
+			echo '</div>';
+
+			// Search input.
+			echo '<input type="text" id="' . esc_attr( $search_id ) . '" class="regular-text wpsf-select-search__input" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" />';
+
+			// Dropdown.
+			echo '<ul class="wpsf-select-search__dropdown" id="' . esc_attr( $args['id'] ) . '_dropdown"></ul>';
+
+			echo '</div>';
+
+			$this->generate_description( $args );
+
+			// Choices data for JS.
+			$choices_json = wp_json_encode( $args['choices'] );
+			?>
+			<script>
+			(function($) {
+				$(function() {
+					var wrap      = $('#<?php echo esc_js( $wrapper_id ); ?>');
+					var select    = $('#<?php echo esc_js( $args['id'] ); ?>');
+					var input     = $('#<?php echo esc_js( $search_id ); ?>');
+					var dropdown  = $('#<?php echo esc_js( $args['id'] ); ?>_dropdown');
+					var tagsWrap  = $('#<?php echo esc_js( $args['id'] ); ?>_tags');
+					var choices   = <?php echo $choices_json; // phpcs:ignore ?>;
+					var multiple  = <?php echo $is_multiple ? 'true' : 'false'; ?>;
+
+					function getSelected() {
+						return select.val() ? (Array.isArray(select.val()) ? select.val().map(String) : [String(select.val())]) : [];
+					}
+
+					function renderDropdown(filter) {
+						dropdown.empty();
+						var selected = getSelected();
+						var count = 0;
+
+						$.each(choices, function(val, text) {
+							val = String(val);
+							if (multiple && selected.indexOf(val) > -1) return;
+							if (filter && text.toLowerCase().indexOf(filter.toLowerCase()) === -1) return;
+
+							var li = $('<li class="wpsf-select-search__option"></li>')
+								.text(text)
+								.attr('data-value', val);
+							dropdown.append(li);
+							count++;
+						});
+
+						dropdown.toggle(count > 0);
+					}
+
+					function addTag(val, text) {
+						var tag = $('<span class="wpsf-select-search__tag"></span>')
+							.attr('data-value', val)
+							.text(text)
+							.append('<button type="button" class="wpsf-select-search__tag-remove" aria-label="Remove">&times;</button>');
+						tagsWrap.append(tag);
+					}
+
+					function selectOption(val) {
+						val = String(val);
+						var text = choices[val];
+						if (!text) return;
+
+						if (multiple) {
+							var current = getSelected();
+							current.push(val);
+							select.val(current);
+							addTag(val, text);
+						} else {
+							select.val(val);
+							tagsWrap.empty();
+							addTag(val, text);
+						}
+
+						input.val('');
+						dropdown.hide();
+						select.trigger('change');
+					}
+
+					function removeOption(val) {
+						val = String(val);
+						var current = getSelected().filter(function(v) { return v !== val; });
+						select.val(current.length ? current : null);
+						tagsWrap.find('[data-value="' + val + '"]').remove();
+						select.trigger('change');
+					}
+
+					input.on('focus', function() {
+						renderDropdown(input.val());
+					});
+
+					input.on('input', function() {
+						renderDropdown(input.val());
+					});
+
+					dropdown.on('click', '.wpsf-select-search__option', function() {
+						selectOption($(this).attr('data-value'));
+					});
+
+					tagsWrap.on('click', '.wpsf-select-search__tag-remove', function(e) {
+						e.preventDefault();
+						removeOption($(this).parent().attr('data-value'));
+					});
+
+					$(document).on('click', function(e) {
+						if (!wrap.is(e.target) && wrap.has(e.target).length === 0) {
+							dropdown.hide();
+						}
+					});
+				});
+			})(jQuery);
+			</script>
+			<?php
+		}
+
+		/**
 		 * Generate: Password field
 		 *
 		 * @param array $args Field arguments.
@@ -1662,7 +1815,7 @@ endwhile;
 	}
 }
 
-if ( ! function_exists( 'wpsf_get_setting' ) ) {
+if ( ! function_exists( 'wpchat_wpsf_get_setting' ) ) {
 	/**
 	 * Get a setting from an option group
 	 *
@@ -1672,7 +1825,7 @@ if ( ! function_exists( 'wpsf_get_setting' ) ) {
 	 *
 	 * @return mixed
 	 */
-	function wpsf_get_setting( $option_group, $section_id, $field_id ) {
+	function wpchat_wpsf_get_setting( $option_group, $section_id, $field_id ) {
 		$options = get_option( $option_group . '_settings' );
 		if ( isset( $options[ $section_id . '_' . $field_id ] ) ) {
 			return $options[ $section_id . '_' . $field_id ];
@@ -1682,13 +1835,13 @@ if ( ! function_exists( 'wpsf_get_setting' ) ) {
 	}
 }
 
-if ( ! function_exists( 'wpsf_delete_settings' ) ) {
+if ( ! function_exists( 'wpchat_wpsf_delete_settings' ) ) {
 	/**
 	 * Delete all the saved settings from a settings file/option group
 	 *
 	 * @param string $option_group Option group.
 	 */
-	function wpsf_delete_settings( $option_group ) {
+	function wpchat_wpsf_delete_settings( $option_group ) {
 		delete_option( $option_group . '_settings' );
 	}
 }
